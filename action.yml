@@ -9,7 +9,7 @@ inputs:
     required: false
     default: ''
   windows-fpc-root:
-    description: Absolute path to an installed Windows FPC 3.2.2 toolchain. Leave empty to install only LWPT.
+    description: Absolute Windows drive path to FPC 3.2.2 without semicolons or newlines. Leave empty to install only LWPT.
     required: false
     default: ''
 runs:

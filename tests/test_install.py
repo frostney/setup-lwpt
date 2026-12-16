@@ -62,13 +62,13 @@ esac
             self.assertFalse(self.environment.exists())
         return result.stderr
 
-    def release(self, platform="linux-x64", reported=VERSION, member=None):
+    def release(self, platform="linux-x64", reported=VERSION, member=None, code=0):
         base = f"lwpt-{VERSION}-{platform}"
         windows = platform.startswith("windows")
         name = "lwpt.exe" if windows else "lwpt"
         archive = self.root / (base + (".zip" if windows else ".tar.gz"))
         binary = (f'#!/bin/bash\n[ "$1" = --version ] || exit 3\n'
-                  f'echo "lwpt {reported}"\n').encode()
+                  f'echo "lwpt {reported}"\nexit {code}\n').encode()
         path = member or f"{base}/{name}"
         if windows:
             with zipfile.ZipFile(archive, "w") as z:
@@ -95,7 +95,7 @@ esac
             ("Windows", "X64", "i386-win32", "windows-x86"),
             ("Windows", "X86", "", "windows-x86"),
         ]:
-            with self.subTest(platform=platform):
+            with self.subTest(os=system, arch=arch, target=target):
                 archive = self.release(platform)
                 self.install(RUNNER_OS=system, RUNNER_ARCH=arch, INPUT_WINDOWS_TARGET=target)
                 url = f"https://github.com/frostney/lwpt/releases/download/{VERSION}/"
@@ -113,7 +113,8 @@ esac
             self.install(False, INPUT_VERSION=version)
         self.install(False, RUNNER_ARCH="ARM")
         self.install(False, INPUT_WINDOWS_TARGET="i386-win32")
-        self.install(False, RUNNER_OS="Windows", INPUT_WINDOWS_TARGET="other")
+        for target in ["other", "i386-win32:extra"]:
+            self.install(False, RUNNER_OS="Windows", INPUT_WINDOWS_TARGET=target)
         self.install(False, RUNNER_OS="Windows", RUNNER_ARCH="X86",
                      INPUT_WINDOWS_TARGET="x86_64-win64")
         self.assertFalse(self.calls.exists())
@@ -134,6 +135,9 @@ esac
     def test_archive_layout_and_version(self):
         self.release(member="elsewhere/lwpt")
         self.assertIn("expected one", self.install(False))
+        self.release(code=37)
+        self.assertIn("version check failed for lwpt-0.11.0-linux-x64.tar.gz (exit 37)",
+                      self.install(False))
         self.release(reported="0.10.1")
         self.assertIn("expected lwpt", self.install(False))
 
@@ -149,20 +153,51 @@ esac
             (units / name).mkdir(parents=True)
         return units
 
-    def test_windows_cross_target(self):
-        self.release("windows-x64")
-        self.windows_fpc("i386-win32")
-        units = self.windows_fpc("x86_64-win64")
-        self.install(RUNNER_OS="Windows", INPUT_WINDOWS_FPC_ROOT="C:/FPC tools")
-        values = dict(x.split("=", 1) for x in self.environment.read_text().splitlines())
-        self.assertTrue(values["LWPT_FPC"].endswith("/ppcrossx64.exe"))
-        self.assertTrue(values["LWPT_INSTANTFPC"].endswith("/instantfpc.exe"))
-        self.assertEqual(set(values["LWPT_FPC_UNIT_PATHS"].split(";")),
-                         {str(path) for path in units.iterdir()})
+    def test_windows_compilers(self):
+        host = self.root / "FPC tools/bin/i386-win32"
+        for target in ("i386-win32", "x86_64-win64"):
+            self.windows_fpc(target)
+        for target, asset, compiler in [
+            ("i386-win32", "windows-x86", "fpc.exe"),
+            ("x86_64-win64", "windows-x64", "ppcrossx64.exe"),
+        ]:
+            with self.subTest(target=target):
+                self.release(asset)
+                self.install(RUNNER_OS="Windows", INPUT_WINDOWS_TARGET=target,
+                             INPUT_WINDOWS_FPC_ROOT="C:/FPC tools")
+                lines = self.environment.read_text().splitlines()
+                self.assertEqual(len(lines), 3)
+                values = dict(x.split("=", 1) for x in lines)
+                self.assertEqual(values["LWPT_FPC"], str(host / compiler))
+                self.assertEqual(values["LWPT_INSTANTFPC"], str(host / "instantfpc.exe"))
+                self.assertEqual(self.paths.read_text().splitlines()[0], str(host))
+                units = self.root / "FPC tools/units" / target
+                self.assertCountEqual(values["LWPT_FPC_UNIT_PATHS"].split(";"),
+                                      [str(path) for path in units.iterdir()])
+                self.paths.unlink()
+                self.environment.unlink()
 
     def test_no_mixed_target_fallback(self):
         self.release("windows-x64")
         self.windows_fpc("i386-win32")
         (self.windows_fpc("x86_64-win64") / "fcl-json").rmdir()
-        for root in ["C:/FPC tools", "relative", "C:/FPC tools\nnew", "C:/FPC;tools"]:
-            self.install(False, RUNNER_OS="Windows", INPUT_WINDOWS_FPC_ROOT=root)
+        error = self.install(False, RUNNER_OS="Windows", INPUT_WINDOWS_FPC_ROOT="C:/FPC tools")
+        self.assertIn("missing x86_64-win64 unit directory", error)
+        self.assertIn("x86_64-win64/fcl-json", error)
+
+    def test_invalid_windows_root(self):
+        for root in ["relative", "C:/FPC tools\nnew", "C:/FPC;tools", "C:/FPC\rtools"]:
+            error = self.install(False, RUNNER_OS="Windows", INPUT_WINDOWS_FPC_ROOT=root)
+            self.assertIn("windows-fpc-root must be an absolute Windows drive path", error)
+        self.assertFalse(self.calls.exists())
+
+    def test_missing_compiler_tools(self):
+        self.release("windows-x86")
+        self.windows_fpc("i386-win32")
+        host = self.root / "FPC tools/bin/i386-win32"
+        for tool in ["instantfpc.exe", "fpc.exe"]:
+            (host / tool).unlink()
+            error = self.install(False, RUNNER_OS="Windows", INPUT_WINDOWS_TARGET="i386-win32",
+                                 INPUT_WINDOWS_FPC_ROOT="C:/FPC tools")
+            self.assertIn(f"missing {host / tool}", error)
+            (host / tool).touch()

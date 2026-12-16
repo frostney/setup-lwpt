@@ -20,10 +20,14 @@ if [[ $RUNNER_OS = Windows ]]; then
     X86) target=${target:-i386-win32} ;;
     *) fail "unsupported Windows runner architecture: $RUNNER_ARCH" ;;
   esac
+  if [[ -n $fpc_root ]]; then
+    [[ $fpc_root =~ ^[a-zA-Z]:[\\/] && $fpc_root != *[$'\r\n;']* ]] ||
+      fail 'windows-fpc-root must be an absolute Windows drive path without semicolons or newlines'
+  fi
   name=lwpt.exe
   extension=zip
   case $target:$RUNNER_ARCH in
-    i386-win32:*) platform=windows-x86; compiler=fpc.exe ;;
+    i386-win32:X86|i386-win32:X64) platform=windows-x86; compiler=fpc.exe ;;
     x86_64-win64:X64) platform=windows-x64; compiler=ppcrossx64.exe ;;
     *) fail "unsupported Windows target for $RUNNER_ARCH: $target" ;;
   esac
@@ -80,19 +84,19 @@ else
   tar -xzOf "$work/archive" "$member" > "$bin/$name"
 fi
 chmod +x "$bin/$name"
-reported=$("$bin/$name" --version)
+reported=$("$bin/$name" --version) ||
+  fail "version check failed for $archive (exit $?)"
 [[ ${reported%$'\r'} = "lwpt $version" ]] || fail "expected lwpt $version, got $reported"
 
 configure_windows_fpc() {
-  [[ $fpc_root =~ ^[a-zA-Z]:[\\/] && $fpc_root != *[$'\r\n;']* ]] ||
-    fail 'windows-fpc-root must be an absolute Windows drive path without semicolons or newlines'
   local root host tool instant unit path paths=''
   root=$(cygpath -u "$fpc_root")
   host=$root/bin/i386-win32
   tool=$host/$compiler
   instant=$host/instantfpc.exe
-  [[ -f $host/fpc.exe && -f $tool && -f $instant ]] ||
-    fail "missing fpc.exe, $compiler or instantfpc.exe under $host"
+  [[ -f $host/fpc.exe ]] || fail "missing $host/fpc.exe"
+  [[ -f $instant ]] || fail "missing $instant"
+  if [[ $compiler != fpc.exe && ! -f $tool ]]; then fail "missing $tool"; fi
   # Host tools stay 32-bit. A Win64 job must never pick up Win32 PPUs.
   for unit in rtl rtl-objpas rtl-generics rtl-extra fcl-base fcl-process fcl-json fcl-net fcl-web paszlib hash; do
     path=$root/units/$target/$unit

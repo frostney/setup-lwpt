@@ -24,7 +24,7 @@ publisher's listed bytes.
 | --- | --- |
 | `version` | Required. An exact LWPT release in `MAJOR.MINOR.PATCH` form with published checksums. |
 | `windows-target` | Windows only. `i386-win32` or `x86_64-win64`. Defaults to the runner architecture. An x64 runner can exercise both in separate jobs. |
-| `windows-fpc-root` | Windows only. Absolute drive path of an existing FPC 3.2.2 installation. Omit to install only LWPT. |
+| `windows-fpc-root` | Windows only. Absolute drive path of an existing FPC 3.2.2 installation without semicolons or newlines. Omit to install only LWPT. |
 
 ## Windows with Free Pascal
 
