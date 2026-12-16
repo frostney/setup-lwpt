@@ -135,8 +135,8 @@ esac
     def test_archive_layout_and_version(self):
         self.release(member="elsewhere/lwpt")
         self.assertIn("expected one", self.install(False))
-        self.release(code=37)
-        self.assertIn("version check failed for lwpt-0.11.0-linux-x64.tar.gz (exit 37)",
+        archive = self.release(code=37)
+        self.assertIn(f"version check failed for {archive.name} (exit 37)",
                       self.install(False))
         self.release(reported="0.10.1")
         self.assertIn("expected lwpt", self.install(False))
@@ -190,6 +190,22 @@ esac
             error = self.install(False, RUNNER_OS="Windows", INPUT_WINDOWS_FPC_ROOT=root)
             self.assertIn("windows-fpc-root must be an absolute Windows drive path", error)
         self.assertFalse(self.calls.exists())
+
+    def test_only_win64_requires_the_cross_compiler(self):
+        self.release("windows-x86")
+        self.windows_fpc("i386-win32")
+        self.windows_fpc("x86_64-win64")
+        tool = self.root / "FPC tools/bin/i386-win32/ppcrossx64.exe"
+        tool.unlink()
+        self.install(RUNNER_OS="Windows", INPUT_WINDOWS_TARGET="i386-win32",
+                     INPUT_WINDOWS_FPC_ROOT="C:/FPC tools")
+        self.assertIn("fpc.exe", self.environment.read_text())
+        self.paths.unlink()
+        self.environment.unlink()
+        self.release("windows-x64")
+        error = self.install(False, RUNNER_OS="Windows", INPUT_WINDOWS_TARGET="x86_64-win64",
+                             INPUT_WINDOWS_FPC_ROOT="C:/FPC tools")
+        self.assertIn(f"missing {tool}", error)
 
     def test_missing_compiler_tools(self):
         self.release("windows-x86")
