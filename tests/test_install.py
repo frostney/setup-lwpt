@@ -23,6 +23,7 @@ class Installer(unittest.TestCase):
             "PATH": str(self.root) + os.pathsep + os.environ["PATH"],
             "RUNNER_TEMP": str(self.root),
             "RUNNER_OS": "Linux",
+            "SYSTEMROOT": str(self.root),
             "RUNNER_ARCH": "X64",
             "INPUT_VERSION": VERSION,
             "GITHUB_PATH": str(self.root / "paths"),
@@ -41,6 +42,16 @@ cp "$RUNNER_TEMP/${3##*/}" "$2"
 case $2 in
   'C:/FPC tools') echo "$RUNNER_TEMP/FPC tools" ;;
   *) echo "$2" ;;
+esac
+""")
+
+        (self.root / "System32").mkdir()
+        self.tool("System32/tar.exe", r"""
+# Check the native ZIP invocation independently of the host's tar version.
+case $1 in
+  -tf) unzip -Z1 "$2" | awk '{printf "%s\r\n", $0}' ;;
+  -xf) test "$3" = -C && unzip -qq "$2" "$5" -d "$4" ;;
+  *) exit 2 ;;
 esac
 """)
 

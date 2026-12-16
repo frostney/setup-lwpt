@@ -50,8 +50,8 @@ JSON, network and web), paszlib and hash units for that target.
 
 Supported release assets cover Linux and macOS on x64 and arm64, plus
 Windows x86 and x64. Use a runner with Bash (Git Bash on Windows), curl,
-awk, grep, mktemp, sha256sum or shasum, and tar for Unix or unzip and
-cygpath for Windows. GitHub-hosted runners provide these tools.
+awk, grep, mktemp, sha256sum or shasum, and tar. Windows needs the built-in
+`System32/tar.exe` with ZIP support and Git Bash's cygpath. GitHub-hosted runners provide these tools.
 
 The caller installs its compiler, checks out the project and chooses when
 to run `lwpt install --frozen`, `lwpt build` or `lwpt test`. Setup leaves

@@ -72,17 +72,18 @@ fi
 [[ ${actual%% *} = "$expected" ]] || fail "checksum mismatch for $archive"
 
 member=$base/$name
-if [[ $extension = zip ]]; then
-  unzip -Z1 "$work/archive" > "$work/members"
-else
-  tar -tzf "$work/archive" > "$work/members"
+extractor=tar
+if [[ $RUNNER_OS = Windows ]]; then
+  # Use the OS libarchive build. Git Bash may supply GNU tar (no ZIP)
+  # and does not guarantee a separate unzip command.
+  windows_home=$(cygpath -u "${SYSTEMROOT:-${SystemRoot:-C:/Windows}}")
+  extractor=$windows_home/System32/tar.exe
+  [[ -x $extractor ]] || fail "missing $extractor"
 fi
+"$extractor" -tf "$work/archive" | tr -d '\r' > "$work/members"
 [[ $(grep -Fxc "$member" "$work/members") = 1 ]] || fail "expected one $member"
-if [[ $extension = zip ]]; then
-  unzip -p "$work/archive" "$member" > "$bin/$name"
-else
-  tar -xzOf "$work/archive" "$member" > "$bin/$name"
-fi
+"$extractor" -xf "$work/archive" -C "$work" "$member"
+mv "$work/$member" "$bin/$name"
 chmod +x "$bin/$name"
 reported=$("$bin/$name" --version) ||
   fail "version check failed for $archive (exit $?)"
