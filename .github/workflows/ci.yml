@@ -1,0 +1,84 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 -m unittest discover -s tests
+      - run: shellcheck scripts/install.sh
+
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            version: '0.10.1'
+          - runner: ubuntu-24.04-arm
+            version: '0.11.0'
+          - runner: macos-15-intel
+            version: '0.11.0'
+          - runner: macos-latest
+            version: '0.11.0'
+          - runner: windows-latest
+            version: '0.11.0'
+            target: i386-win32
+            root: C:\fpc322
+            bits: 32
+          - runner: windows-latest
+            version: '0.11.0'
+            target: x86_64-win64
+            root: C:\fpc322
+            bits: 64
+    runs-on: ${{ matrix.runner }}
+    name: Install on ${{ matrix.runner }} ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: action
+      - name: Provide the Windows compiler used by both consumers
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          FPC_ROOT: ${{ matrix.root }}
+        run: |
+          $url = "https://downloads.sourceforge.net/project/freepascal/Win32/3.2.2/fpc-3.2.2.win32.and.win64.exe"
+          $installer = Join-Path $env:RUNNER_TEMP fpc-setup.exe
+          Invoke-WebRequest -Uri $url -OutFile $installer -MaximumRedirection 10 -UserAgent "Wget/1.21"
+          $hash = (Get-FileHash -Algorithm SHA256 $installer).Hash.ToLower()
+          if ($hash -ne "8c255390544b051388b577eb61c6191a04883264afe0e3369b3600a56daf7bde") { throw "installer checksum mismatch" }
+          $process = Start-Process -Wait -PassThru -FilePath $installer -ArgumentList "/VERYSILENT","/NORESTART","/SP-","/DIR=$env:FPC_ROOT"
+          if ($process.ExitCode -ne 0) { throw "compiler installation failed" }
+      - uses: ./action
+        with:
+          version: ${{ matrix.version }}
+          windows-target: ${{ matrix.target }}
+          windows-fpc-root: ${{ matrix.root }}
+      - name: Check the following step sees the requested release
+        env:
+          EXPECTED: ${{ matrix.version }}
+        shell: bash
+        run: |
+          actual=$(lwpt --version)
+          test "${actual%$'\r'}" = "lwpt $EXPECTED"
+      - name: Compile and run with the selected target's JSON units
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          BITS: ${{ matrix.bits }}
+        run: |
+          test -f "$(cygpath -u "$LWPT_INSTANTFPC")"
+          command -v fpc
+          IFS=';' read -r -a units <<< "$LWPT_FPC_UNIT_PATHS"
+          printf 'program Probe; uses fpjson; begin WriteLn(SizeOf(Pointer) * 8) end.\n' > probe.pas
+          "$(cygpath -u "$LWPT_FPC")" "${units[@]/#/-Fu}" probe.pas
+          actual=$(./probe.exe)
+          test "${actual%$'\r'}" = "$BITS"

@@ -1,0 +1,24 @@
+name: Set up LWPT
+description: Install a checksum-verified LWPT release and optionally configure an existing Windows FPC toolchain.
+inputs:
+  version:
+    description: Exact LWPT release, for example 0.11.0.
+    required: true
+  windows-target:
+    description: Windows target (i386-win32 or x86_64-win64). Defaults to the runner architecture.
+    required: false
+    default: ''
+  windows-fpc-root:
+    description: Absolute Windows drive path to FPC 3.2.2 without semicolons or newlines. Leave empty to install only LWPT.
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Verify and install the selected release
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_WINDOWS_TARGET: ${{ inputs.windows-target }}
+        INPUT_WINDOWS_FPC_ROOT: ${{ inputs.windows-fpc-root }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/install.sh"
