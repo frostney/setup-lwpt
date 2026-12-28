@@ -1,12 +1,15 @@
-"""Exercise the installer's public runner contract without network access."""
+"""Exercise the installer's public runner contract without access to other hosts."""
 
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import hashlib
 import io
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tarfile
 import tempfile
+import threading
 import unittest
 import zipfile
 
@@ -118,6 +121,36 @@ esac
                 self.assertEqual(list(directory.iterdir()), [directory / binary])
                 self.assertFalse(self.environment.exists())
                 self.paths.unlink()
+
+    def test_download_that_breaks_off_is_tried_again(self):
+        self.release()
+        root, requests = self.root, []
+
+        class Server(BaseHTTPRequestHandler):
+            def do_GET(self):
+                content = (root / self.path[1:]).read_bytes()
+                first = self.path not in requests
+                requests.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(content)))
+                self.end_headers()
+                # the connection closes in the middle of each file's first answer
+                self.wfile.write(content[:20] if first else content)
+
+            def log_message(self, *_):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Server)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        # curl itself, with the release's files on the server above
+        self.tool("curl", f"""\
+url=${{!#}}
+exec '{shutil.which("curl")}' "${{@:1:$#-1}}" "http://127.0.0.1:{server.server_port}/${{url##*/}}"
+""")
+        self.install()
+        self.assertEqual(len(requests), 4)
 
     def test_bad_input_never_downloads(self):
         for version in ["", "latest", "v1.2.3", "1.2", "1.2.3\n", "1.02.3"]:
