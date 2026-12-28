@@ -52,7 +52,8 @@ base=lwpt-$version-$platform
 archive=$base.$extension
 url=https://github.com/frostney/lwpt/releases/download/$version
 download() {
-  curl -fsSL --retry 3 --connect-timeout 20 --max-time 180 -o "$2" "$url/$1"
+  # --retry alone gives up on a transfer that breaks off (curl's exits 18 and 56)
+  curl -fsSL --retry 3 --retry-all-errors --connect-timeout 20 --max-time 180 -o "$2" "$url/$1"
 }
 
 download "lwpt-$version-checksums.txt" "$work/checksums"
